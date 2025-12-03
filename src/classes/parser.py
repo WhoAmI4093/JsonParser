@@ -1,0 +1,369 @@
+begin_array_ord = 0x5B
+begin_object_ord = 0x7B
+quotation_mark_ord = 0x22
+
+class UnexcpectedEOL(Exception):
+    pass
+
+
+
+def take(s: str, n: int) -> (str, str):
+    if len(s) < n:
+        raise UnexcpectedEOL(f"Expected the string to contain at least {n} characters, but string {s} does not have that many")
+    print(f"Took {s[:n]}")
+    return s[:n], s[n:]
+
+def peek(s: str, n: int = 1) -> str:
+    if len(s) < n:
+        raise UnexcpectedEOL(f"Expected the string to contain at least {n} characters, but string {s} does not have that many")
+    print(f"peeked {s[:n]}")
+    return s[:n]
+
+def make_id_fn(to_reflect):
+    def reflect():
+        return to_reflect
+    return reflect
+
+class InternalLibraryError(Exception):
+    def __init__(self, msg: str):
+        def throw():
+            raise InternalLibraryError(msg)
+
+
+        self.throw = throw
+class NotEscaped(Exception):
+    pass
+
+class InvalidChar(Exception):
+    pass
+
+class InvalidLiteral(Exception):
+    pass
+
+class AbstractThingParser:
+    def __init__(self, token_stream: bytes):
+
+        self._token_stream = token_stream
+        self.into_python = InternalLibraryError("Internal error").throw
+
+    def parse(self) -> (object, str):
+        InternalLibraryError("Cannot parse an abstract class").throw()
+
+def TakeWS(token_stream: str) -> str:
+    if len(token_stream) == 0:
+        return token_stream
+    _token_stream = token_stream
+    peeked = peek(_token_stream)
+    while len(_token_stream) >= 1 and ord(peek(_token_stream)) in [0x20, 0x09, 0x0A, 0x0D]:
+        _, _token_stream = take(_token_stream, 1)
+
+    return _token_stream
+
+
+
+def ExcpectAndTakeStructural(expected: str, token_stream: str) -> str:
+    if expected not in b"[{]}:,":
+        InternalLibraryError("Expected character is not structural").throw()
+    _token_stream = TakeWS(token_stream)
+    char, _token_stream = take(_token_stream, 1)
+    if char != expected:
+        raise InvalidChar(f"Expected {expected}, found {char}")
+    _token_stream = TakeWS(_token_stream)
+    return _token_stream
+
+def FindExpectedStructuralAfterWS(expected: str, token_stream: str) -> bool:
+    if expected not in b"[{]}:,":
+        InternalLibraryError("Expected character is not structural").throw()
+    _token_stream = TakeWS(token_stream)
+    try:
+        ExcpectAndTakeStructural(expected, token_stream)
+        return True
+    except InvalidChar:
+        return False
+def int_to_bytes(x: int) -> bytes:
+    return x.to_bytes((x.bit_length() + 7) // 8, 'big')
+class CharParser(AbstractThingParser):
+    def parse(self) -> (object, str):
+        char, self._token_stream = take(self._token_stream, 1)
+        print(f"Found char: {char}")
+        # unescaped
+        char_ord = ord(char)
+        if (0x20 <= char_ord <= 0x21) or (0x23 <= char_ord <= 0x5B) or (0x5D <= char_ord <= 0x10FFFF):
+            self.into_python = make_id_fn(char)
+            return char, self._token_stream
+
+        #escape, self._token_stream = take(self._token_stream, 1)
+        if char_ord != 0x5C:
+            raise NotEscaped(f"Character {char} (ord: {char_ord:x}) needs to be escaped with \"\\\"")
+
+        next_char = peek(self._token_stream, 1)
+        if ord(next_char) == 0x0075:
+            u, self._token_stream = take(self._token_stream, 1)
+            #if ord(u) != 0x0075:
+            #    raise InvalidChar("Expected \"u\" to denote an escaped unicode")
+
+            hex_dig = b"0123456789ABCDEF"
+            lower_hex_dig = b"abcdef"
+            next_four_characters, self._token_stream = take(self._token_stream, 4)
+
+            if not all(map(lambda char: (char in hex_dig) or (char in lower_hex_dig), next_four_characters)):
+                raise InvalidChar(f"All characters of {next_four_characters} are required to represent hex digits")
+
+            returning_ord = int(next_four_characters, 16)
+            print(f"Int ord: {returning_ord}")
+            self.into_python = make_id_fn(chr(returning_ord))
+            return int_to_bytes(returning_ord), self._token_stream
+
+        escaped_char, self._token_stream = take(self._token_stream, 1)
+        #escaped_char_ord = ord(escaped_char)
+
+        translation = {
+            b"\x22": b"\x22",
+            b"\x5C": b"\x5C",
+            b"\x2F": b"\x2F",
+            b"\x62": b"\x08",
+            b"\x66": b"\x0c",
+            b"\x6E": b"\x0A",
+            b"\x72": b"\x0D",
+            b"\x74": b"\x09"
+        }
+
+        if translation.get(escaped_char, None) is not None:
+            self.into_python = make_id_fn(translation[escaped_char])
+            return translation[escaped_char], self._token_stream
+
+        raise InvalidChar(f"Expected \"u\" to denote an escaped unicode. Found char {char} ord {char_ord:x}. Escaped char is {escaped_char} with ord {ord(escaped_char):x}")
+
+
+
+class StringParser(AbstractThingParser):
+    def parse(self, utf_8=False) -> (object, str):
+        quotation, self._token_stream = take(self._token_stream, 1)
+
+        if ord(quotation) != 0x22:
+            raise InvalidChar("Expected a quotation mark \" \" \"")
+
+        chars = b""
+        print(f"Next ord is :: {ord(peek(self._token_stream, 1)):x}")
+        while ord(peek(self._token_stream, 1)) != 0x22:
+            char, self._token_stream = CharParser(self._token_stream).parse()
+            chars += char
+            print(f"Next ord is :: {ord(peek(self._token_stream, 1)):x}\nAnd chars are {len(chars)}")
+        print(f"Exited! With: {len(chars)}: {chars}")
+        quotation, self._token_stream = take(self._token_stream, 1)
+        if ord(quotation) != 0x22:
+            raise InvalidChar("Expected a quotation mark \" \" \"")
+        if utf_8:
+            print("We r decoding yooo")
+            chars = chars.decode("utf16", errors="replace")
+            print(f"Decoded to {chars}")
+        self.into_python = make_id_fn(chars)
+        return chars, self._token_stream
+
+
+
+class UIntParser(AbstractThingParser):
+    def parse(self) -> (object, str):
+        first_dig, self._token_stream = take(self._token_stream, 1)
+        '''
+        https://datatracker.ietf.org/doc/html/rfc8259#section-6
+            Leading zeros are not allowed.
+        '''
+        ord_first =  ord(first_dig)
+        if ord_first == 0x30:
+            self.into_python = make_id_fn(0)
+
+            return b"0", self._token_stream
+
+        if not (0x31 <= ord_first <= 0x45):
+            raise InvalidChar("Expected a digit 1-9")
+
+        string_representation = first_dig
+        while (len(self._token_stream) > 0) and 0x30 <= ord(peek(self._token_stream, 1)) <= 0x39:
+            char, self._token_stream = take(self._token_stream, 1)
+
+            string_representation += char
+
+
+        num = string_representation
+        self.into_python = make_id_fn(num)
+        return num, self._token_stream
+
+
+class DecodeError(Exception):
+    pass
+
+# number = [ minus ] int [ frac ] [ exp ]
+class NumberParser(AbstractThingParser):
+    def parse(self) -> (object, str):
+        is_negative = False
+        if ord(peek(self._token_stream, 1)) == 0x2D:
+            minus, self._token_stream = take(self._token_stream, 1)
+            is_negative = True
+
+        # int
+        int_part, self._token_stream = UIntParser(self._token_stream).parse()
+
+        # frac
+        frac_part_representation = b""
+        if (len(self._token_stream) > 0) and ord(peek(self._token_stream, 1)) == 0x2E:
+            decimal_point, self._token_stream = take(self._token_stream, 1)
+
+            first_digit, self._token_stream = take(self._token_stream, 1)
+            frac_part_representation += first_digit
+
+            if not (0x30 <= ord(first_digit) <= 0x39):
+                raise InvalidChar("Expected a digit 0-9 after a decimal point")
+
+            while (len(self._token_stream) > 0) and 0x30 <= ord(peek(self._token_stream, 1)) <= 0x39:
+                char, self._token_stream = take(self._token_stream, 1)
+                frac_part_representation += char
+
+        else:
+            frac_part_representation = b""
+
+        # exp
+        exponent = b""
+        if (len(self._token_stream)) and ord(peek(self._token_stream)) in [0x65, 0x45]:
+            exp_token, self._token_stream = take(self._token_stream, 1)
+
+            # + or -
+            if ord(peek(self._token_stream)) in [0x2D, 0x2B]:
+                sign, self._token_stream = take(self._token_stream, 1)
+                exponent += sign
+            else:
+                exponent += b"+"
+            # rfc does NOT state whether or not leading zeros are allowed in [exp]
+            had_non_zero = False
+            first_digit, self._token_stream = take(self._token_stream, 1)
+            if not (0x30 <= ord(first_digit) <= 0x39):
+                raise InvalidChar("Expected a digit 0-9 after the exponent")
+
+            if ord(first_digit) != 0x30:
+                exponent += first_digit
+                had_non_zero = True
+
+            while 0x30 <= ord(peek(self._token_stream, 1)) <= 0x39:
+                char, self._token_stream = take(self._token_stream, 1)
+                if (had_non_zero == True) or ord(char) != 0x30:
+                    exponent += char
+                    had_non_zero = True
+        else:
+            exponent = b"0"
+        sign = b"+" if not is_negative else b"-"
+        print(int_part is int, sign is int)
+        num = sign + int_part + b"." + frac_part_representation + b"e" + exponent
+        #middle_part = int_part if len(frac_part_representation) == 0 else (int_part + int(frac_part_representation) / 10**len(frac_part_representation))
+
+        #num = sign * (middle_part * 10 ** int(exponent))
+        try:
+            num = float(num.decode("utf-8"))
+        except ValueError:
+            raise DecodeError(f"Cant decode number from bytes {num}")
+        self.into_python = make_id_fn(num)
+        return num, self._token_stream
+
+class ValueParser(AbstractThingParser):
+    def parse(self, utf_8 = False) -> (object, str):
+        # false / null / true
+        first_char = peek(self._token_stream)
+        ord_first_char = ord(first_char)
+
+
+        match ord_first_char:
+            case 0x66:
+                expected_false, self._token_stream = take(self._token_stream, 5)
+                if expected_false != b"false":
+                    raise InvalidLiteral(f"Invalid literal value: expected false, received {expected_false}")
+                self.into_python = make_id_fn(False)
+                return False, self._token_stream
+            case 0x6e:
+                expected_null, self._token_stream = take(self._token_stream, 4)
+                if expected_null != b"null":
+                    raise InvalidLiteral(f"Invalid literal value: expected null, received {expected_null}")
+                self.into_python = make_id_fn(None)
+                return None, self._token_stream
+            case 0x74:
+                expected_true, self._token_stream = take(self._token_stream, 4)
+                if expected_true != b"true":
+                    raise InvalidLiteral(f"Invalid literal value: expected true, received {expected_true}")
+                self.into_python = make_id_fn(True)
+                return True, self._token_stream
+        print(f"Utf-8 {utf_8}")
+
+        if FindExpectedStructuralAfterWS(b"{", self._token_stream):
+            return ObjectParser(self._token_stream).parse(utf_8)
+
+        if FindExpectedStructuralAfterWS(b"[", self._token_stream):
+            return ArrayParser(self._token_stream).parse(utf_8)
+
+        if (ord_first_char == 0x2D) or (0x30 <= ord_first_char <= 0x39):
+            return NumberParser(self._token_stream).parse()
+
+        if ord_first_char == quotation_mark_ord:
+            print(f"Will we decode ? {utf_8}")
+            r = StringParser(self._token_stream).parse(utf_8)
+            return r
+
+        raise InvalidChar(f"Unexpected character in value: {first_char} with ord {ord_first_char:x}")
+
+
+class ArrayParser(AbstractThingParser):
+    def parse(self, utf_8=False) -> (object, str):
+        self._token_stream = ExcpectAndTakeStructural(b"[", self._token_stream)
+
+        # is empty
+        if ord(peek(self._token_stream, 1)) == 0x5D:
+            end_array, self._token_stream = take(self._token_stream, 1)
+            self.into_python = make_id_fn([])
+            return [], self._token_stream
+
+        parsed_array = []
+        while True:
+            value, self._token_stream = ValueParser(self._token_stream).parse(utf_8)
+            parsed_array.append(value)
+            if FindExpectedStructuralAfterWS(b"]", self._token_stream):
+                self._token_stream = ExcpectAndTakeStructural(b"]", self._token_stream)
+                self.into_python = make_id_fn(parsed_array)
+                return parsed_array, self._token_stream
+
+            self._token_stream = ExcpectAndTakeStructural(b",", self._token_stream)
+
+class ObjectParser(AbstractThingParser):
+    def parse(self, utf_8 = False) -> (object, str):
+        self._token_stream = ExcpectAndTakeStructural(b"{", self._token_stream)
+        #
+        parsed_obj = {}
+        # if empty
+        if FindExpectedStructuralAfterWS(b"}", self._token_stream):
+            self._token_stream = ExcpectAndTakeStructural(b"}", self._token_stream)
+            self.into_python = make_id_fn(parsed_obj)
+            return parsed_obj, self._token_stream
+        while True:
+            ident, self._token_stream = StringParser(self._token_stream).parse(utf_8)
+            self._token_stream = ExcpectAndTakeStructural(b":", self._token_stream)
+
+            value, self._token_stream = ValueParser(self._token_stream).parse(utf_8)
+
+            parsed_obj[ident] = value
+
+            if FindExpectedStructuralAfterWS(b"}", self._token_stream):
+                self._token_stream = ExcpectAndTakeStructural(b"}", self._token_stream)
+                self.into_python = make_id_fn(parsed_obj)
+                return parsed_obj, self._token_stream
+
+            self._token_stream = ExcpectAndTakeStructural(b",", self._token_stream)
+class InvalidJSON(Exception):
+    pass
+class JsonParser(AbstractThingParser):
+    def parse(self, utf_8=False) -> object:
+        self._token_stream = TakeWS(self._token_stream)
+
+        print(f"Json utf_8: {utf_8}")
+        value, self._token_stream = ValueParser(self._token_stream).parse(utf_8)
+
+        self._token_stream = TakeWS(self._token_stream)
+        if len(self._token_stream) != 0:
+            raise InvalidJSON("JSON string must end with optional whitespace")
+
+        return value
