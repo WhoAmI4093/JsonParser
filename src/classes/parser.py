@@ -7,28 +7,51 @@ class UnexcpectedEOL(Exception):
 
 
 
-def take(s: str, n: int) -> (str, str):
+def take(s: bytes, n: int) -> (bytes, bytes):
+    """
+    Splits bytes object returning the first `n` bytes and everything afterwards
+
+    :param s: Input bytes
+    :type s: bytes
+    :param n: Amount of bytes to take
+    :type n: int
+    :returns: Tuple: (first `n` bytes, remaining bytes)
+    :rtype: (bytes, bytes)
+    :raises UnexcpectedEOL: If `s` contains less than `n` bytes
+    """
     if len(s) < n:
         raise UnexcpectedEOL(f"Expected the string to contain at least {n} characters, but string {s} does not have that many")
-    print(f"Took {s[:n]}")
+    #print(f"Took {s[:n]}")
     return s[:n], s[n:]
 
-def peek(s: str, n: int = 1) -> str:
+def peek(s: bytes, n: int = 1) -> bytes:
+    """
+    "Peeks" the first `n` bytes of `s`
+    
+    :param s: Input bytes
+    :type s: bytes
+    :param n: Amount of bytes to peek
+    :type n: int
+    :returns: First `n` bytes of `s`
+    :rtype: bytes
+    :raises UnexcpectedEOL: If `s` contains less than `n` bytes
+    """
     if len(s) < n:
         raise UnexcpectedEOL(f"Expected the string to contain at least {n} characters, but string {s} does not have that many")
-    print(f"peeked {s[:n]}")
+    #print(f"peeked {s[:n]}")
     return s[:n]
 
+"""
 def make_id_fn(to_reflect):
     def reflect():
         return to_reflect
     return reflect
+"""
 
 class InternalLibraryError(Exception):
     def __init__(self, msg: str):
         def throw():
             raise InternalLibraryError(msg)
-
 
         self.throw = throw
 class NotEscaped(Exception):
@@ -44,12 +67,20 @@ class AbstractThingParser:
     def __init__(self, token_stream: bytes):
 
         self._token_stream = token_stream
-        self.into_python = InternalLibraryError("Internal error").throw
+        # self.into_python = InternalLibraryError("Internal error").throw
 
-    def parse(self) -> (object, str):
+    def parse(self) -> (object, bytes):
         InternalLibraryError("Cannot parse an abstract class").throw()
 
-def TakeWS(token_stream: str) -> str:
+def TakeWS(token_stream: bytes) -> bytes:
+    """
+    Removes all leading whitespace
+    
+    :param token_stream: Bytes to remove whitespace from
+    :type token_stream: bytes
+    :return: Bytes without leading whitespace
+    :rtype: bytes
+    """
     if len(token_stream) == 0:
         return token_stream
     _token_stream = token_stream
@@ -61,8 +92,20 @@ def TakeWS(token_stream: str) -> str:
 
 
 
-def ExcpectAndTakeStructural(expected: str, token_stream: str) -> str:
-    if expected not in b"[{]}:,":
+def ExcpectAndTakeStructural(expected: bytes, token_stream: bytes) -> bytes:
+    """
+    Takes a specific structural character consuming leading whitespace in the process
+    
+    :param expected: Expected structural character
+    :type expected: bytes
+    :param token_stream: Bytes to take the structural character from
+    :type token_stream: bytes
+    :return: Remaining bytes after taking the structural character
+    :rtype: bytes
+    :raises InternalLibraryError: If the expected character is not structural
+    :raises InvalidChar: If the first character after leading whitespace is not the expected one
+    """
+    if (len(expected) != 1) or expected not in b"[{]}:,":
         InternalLibraryError("Expected character is not structural").throw()
     _token_stream = TakeWS(token_stream)
     char, _token_stream = take(_token_stream, 1)
@@ -71,6 +114,7 @@ def ExcpectAndTakeStructural(expected: str, token_stream: str) -> str:
     _token_stream = TakeWS(_token_stream)
     return _token_stream
 
+# todo! Document after refactoring IGNORE FOR NOW
 def FindExpectedStructuralAfterWS(expected: str, token_stream: str) -> bool:
     if expected not in b"[{]}:,":
         InternalLibraryError("Expected character is not structural").throw()
@@ -80,7 +124,16 @@ def FindExpectedStructuralAfterWS(expected: str, token_stream: str) -> bool:
         return True
     except InvalidChar:
         return False
+    
 def code_point_to_bytes(code_point: int) -> bytes:
+    """
+    Translated an interger character codepoint into bytes representing utf-8
+    
+    :param code_point: Codepoint to convert
+    :type code_point: int
+    :return: Bytes representing the relevant character (utf-8 encoded)
+    :rtype: bytes
+    """
     if code_point <= 0x7F:
         return bytes([code_point])
     elif code_point <= 0x7FF:
@@ -95,6 +148,7 @@ def code_point_to_bytes(code_point: int) -> bytes:
             0x80 | (code_point & 0x3F)
         ])
     else:
+        # todo! This needs to have an exception if the codepoint is too large
         return bytes([
             0xF0 | (code_point >> 18),
             0x80 | ((code_point >> 12) & 0x3F),
@@ -124,7 +178,7 @@ class CharParser(AbstractThingParser):
         # unescaped
         char_ord = ord(char)
         if (0x20 <= char_ord <= 0x21) or (0x23 <= char_ord <= 0x5B) or (0x5D <= char_ord <= 0x10FFFF):
-            self.into_python = make_id_fn(char)
+            #self.into_python = make_id_fn(char)
             return char, self._token_stream
 
         #escape, self._token_stream = take(self._token_stream, 1)
@@ -168,14 +222,14 @@ class CharParser(AbstractThingParser):
                     # take the surrogate
                     _, self._token_stream = take(self._token_stream, 6)
 
-                    self.into_python = make_id_fn(result)
+                    #self.into_python = make_id_fn(result)
                     return result, self._token_stream
                     # raise InvalidSurrogatePair(f"Expected \\u{possible_low_surrogate} (high surrogate) to be followed with a low surrogate, which should be escaped with \\u too")
 
 
 
             print(f"Int ord: {returning_ord}")
-            self.into_python = make_id_fn(chr(returning_ord))
+            #self.into_python = make_id_fn(chr(returning_ord))
             return code_point_to_bytes(returning_ord), self._token_stream
 
         escaped_char, self._token_stream = take(self._token_stream, 1)
@@ -193,7 +247,7 @@ class CharParser(AbstractThingParser):
         }
 
         if translation.get(escaped_char, None) is not None:
-            self.into_python = make_id_fn(translation[escaped_char])
+            #self.into_python = make_id_fn(translation[escaped_char])
             return translation[escaped_char], self._token_stream
 
         raise InvalidChar(f"Expected \"u\" to denote an escaped unicode. Found char {char} ord {char_ord:x}. Escaped char is {escaped_char} with ord {ord(escaped_char):x}")
@@ -221,7 +275,7 @@ class StringParser(AbstractThingParser):
             print("We r decoding yooo")
             chars = chars.decode("utf8", errors="replace")
             print(f"Decoded to {chars}")
-        self.into_python = make_id_fn(chars)
+        #self.into_python = make_id_fn(chars)
         return chars, self._token_stream
 
 
@@ -235,7 +289,7 @@ class UIntParser(AbstractThingParser):
         '''
         ord_first =  ord(first_dig)
         if ord_first == 0x30:
-            self.into_python = make_id_fn(0)
+            #self.into_python = make_id_fn(0)
 
             return b"0", self._token_stream
 
@@ -250,7 +304,7 @@ class UIntParser(AbstractThingParser):
 
 
         num = string_representation
-        self.into_python = make_id_fn(num)
+        #self.into_python = make_id_fn(num)
         return num, self._token_stream
 
 
@@ -324,7 +378,7 @@ class NumberParser(AbstractThingParser):
             num = float(num.decode("utf-8"))
         except ValueError:
             raise DecodeError(f"Cant decode number from bytes {num}")
-        self.into_python = make_id_fn(num)
+        #self.into_python = make_id_fn(num)
         return num, self._token_stream
 
 class ValueParser(AbstractThingParser):
@@ -339,19 +393,19 @@ class ValueParser(AbstractThingParser):
                 expected_false, self._token_stream = take(self._token_stream, 5)
                 if expected_false != b"false":
                     raise InvalidLiteral(f"Invalid literal value: expected false, received {expected_false}")
-                self.into_python = make_id_fn(False)
+                #self.into_python = make_id_fn(False)
                 return False, self._token_stream
             case 0x6e:
                 expected_null, self._token_stream = take(self._token_stream, 4)
                 if expected_null != b"null":
                     raise InvalidLiteral(f"Invalid literal value: expected null, received {expected_null}")
-                self.into_python = make_id_fn(None)
+                #self.into_python = make_id_fn(None)
                 return None, self._token_stream
             case 0x74:
                 expected_true, self._token_stream = take(self._token_stream, 4)
                 if expected_true != b"true":
                     raise InvalidLiteral(f"Invalid literal value: expected true, received {expected_true}")
-                self.into_python = make_id_fn(True)
+                #self.into_python = make_id_fn(True)
                 return True, self._token_stream
         print(f"Utf-8 {utf_8}")
 
@@ -379,7 +433,7 @@ class ArrayParser(AbstractThingParser):
         # is empty
         if ord(peek(self._token_stream, 1)) == 0x5D:
             end_array, self._token_stream = take(self._token_stream, 1)
-            self.into_python = make_id_fn([])
+            #self.into_python = make_id_fn([])
             return [], self._token_stream
 
         parsed_array = []
@@ -388,7 +442,7 @@ class ArrayParser(AbstractThingParser):
             parsed_array.append(value)
             if FindExpectedStructuralAfterWS(b"]", self._token_stream):
                 self._token_stream = ExcpectAndTakeStructural(b"]", self._token_stream)
-                self.into_python = make_id_fn(parsed_array)
+                #self.into_python = make_id_fn(parsed_array)
                 return parsed_array, self._token_stream
 
             self._token_stream = ExcpectAndTakeStructural(b",", self._token_stream)
@@ -401,7 +455,7 @@ class ObjectParser(AbstractThingParser):
         # if empty
         if FindExpectedStructuralAfterWS(b"}", self._token_stream):
             self._token_stream = ExcpectAndTakeStructural(b"}", self._token_stream)
-            self.into_python = make_id_fn(parsed_obj)
+            #self.into_python = make_id_fn(parsed_obj)
             return parsed_obj, self._token_stream
         while True:
             ident, self._token_stream = StringParser(self._token_stream).parse(utf_8)
@@ -413,7 +467,7 @@ class ObjectParser(AbstractThingParser):
 
             if FindExpectedStructuralAfterWS(b"}", self._token_stream):
                 self._token_stream = ExcpectAndTakeStructural(b"}", self._token_stream)
-                self.into_python = make_id_fn(parsed_obj)
+                #self.into_python = make_id_fn(parsed_obj)
                 return parsed_obj, self._token_stream
 
             self._token_stream = ExcpectAndTakeStructural(b",", self._token_stream)
