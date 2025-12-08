@@ -4,7 +4,7 @@ import json
 import pytest
 import msgspec
 from src.classes.parser import StringParser, JsonParser, NotEscaped, InvalidChar, InvalidLiteral, UnexpectedEOL, \
-    InvalidJSON, DecodeError
+    InvalidJSON, NumberDecodeError
 from src.classes.Stringifier import object_stringify, value_stringify
 import sys
 #sys.setrecursionlimit()
@@ -38,7 +38,7 @@ from os import listdir
 from os.path import isfile, join
 parsing_files = [f for f in listdir("test/test_parsing") if isfile(join("test/test_parsing", f))]
 transform_files = [f for f in listdir("test/test_transform") if isfile(join("test/test_transform", f))]
-errors = ( NotEscaped, InvalidChar, InvalidLiteral, UnexpectedEOL, InvalidJSON, DecodeError )
+errors = ( NotEscaped, InvalidChar, InvalidLiteral, UnexpectedEOL, InvalidJSON, NumberDecodeError )
 
 
 @pytest.mark.parametrize("file", parsing_files)

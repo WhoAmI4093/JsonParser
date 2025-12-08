@@ -1,23 +1,36 @@
-begin_array_ord = 0x5B
-begin_object_ord = 0x7B
-quotation_mark_ord = 0x22
+"""
+JSON Parser Implementation
+
+This module implements a JSON parser according to RFC 8259 specification.
+It provides classes for parsing various JSON elements including strings,
+numbers, arrays, objects, and unicode escape sequences.
+"""
+
+
+from typing import Tuple
 
 class UnexpectedEOL(Exception):
+    """
+    Raised when input byte string ends, but the parser did not expect it to
+    
+    :param message: Description of the error
+    :type message: str
+    """
     pass
 
 
 
-def take(s: bytes, n: int) -> (bytes, bytes):
+def take(s: bytes, n: int) -> Tuple[bytes, bytes]:
     """
-    Splits bytes object returning the first `n` bytes and everything afterwards
+    Splits bytes object returning the first n bytes and everything afterwards
 
     :param s: Input bytes
     :type s: bytes
     :param n: Amount of bytes to take
     :type n: int
-    :returns: Tuple: (first `n` bytes, remaining bytes)
-    :rtype: (bytes, bytes)
-    :raises UnexpectedEOL: If `s` contains less than `n` bytes
+    :returns: Tuple: (first n bytes, remaining bytes)
+    :rtype: Tuple[bytes, bytes]
+    :raises UnexpectedEOL: If s contains less than n bytes
     """
     if len(s) < n:
         raise UnexpectedEOL(f"Expected the string to contain at least {n} characters, but string {s} does not have that many")
@@ -26,15 +39,15 @@ def take(s: bytes, n: int) -> (bytes, bytes):
 
 def peek(s: bytes, n: int = 1) -> bytes:
     """
-    "Peeks" the first `n` bytes of `s`
-    
+    "Peeks" the first n bytes of s
+
     :param s: Input bytes
     :type s: bytes
     :param n: Amount of bytes to peek
     :type n: int
-    :returns: First `n` bytes of `s`
+    :returns: First n bytes of s
     :rtype: bytes
-    :raises UnexpectedEOL: If `s` contains less than `n` bytes
+    :raises UnexpectedEOL: If s contains less than n bytes
     """
     if len(s) < n:
         raise UnexpectedEOL(f"Expected the string to contain at least {n} characters, but string {s} does not have that many")
@@ -49,23 +62,67 @@ def make_id_fn(to_reflect):
 """
 
 class InternalLibraryError(Exception):
+    """
+    Raised when an internal error occurs in the parser implementation. Should never occur during intended usage
+    
+    :param message: Description of the internal error
+    :type message: str
+    """
     pass
 class NotEscaped(Exception):
+    """
+    Raised when a character that requires escaping is not escaped.
+    
+    :param message: Description of the escaping error
+    :type message: str
+    """
     pass
 
 class InvalidChar(Exception):
+    """
+    Raised when an unexpected character is encountered during parsing.
+    
+    :param message: Description of the invalid character error
+    :type message: str
+    """
     pass
 
 class InvalidLiteral(Exception):
+    """
+    Raised when an invalid literal value (not in [true, false, null]) is encountered.
+    
+    :param message: Description of the invalid literal error
+    :type message: str
+    """
     pass
 
 class AbstractThingParser:
+    """
+    Abstract base class for all JSON parsers.
+    
+    :param token_stream: The byte representing an utf-8 encoded string to parse
+    :type token_stream: bytes
+    :ivar _token_stream: Stored token stream (to prevent modifying by reference should token_stream ever become an instance of a new class)
+    :type _token_stream: bytes
+    """
     def __init__(self, token_stream: bytes):
-
+        """
+        Initializes the parser
+        
+        :param token_stream: Bytes representing an utf-8 encoded string representing an object to parse
+        :type token_stream: bytes
+        """
         self._token_stream = token_stream
         # self.into_python = InternalLibraryError("Internal error").throw
 
-    def parse(self) -> (object, bytes):
+    def parse(self) -> Tuple[object, bytes]:
+        """
+        Parses the input.
+        
+        :returns: Tuple containing the parsed object and remaining bytes
+        :rtype: Tuple[object, bytes]
+        :raises InternalLibraryError: If called on the abstract base class
+        """
         raise InternalLibraryError("Cannot parse an abstract class")
 
 def take_ws(token_stream: bytes) -> bytes:
@@ -132,7 +189,7 @@ def find_expected_structural_after_ws(expected: bytes, token_stream: bytes) -> b
     except InvalidChar:
         return False
     
-def find_and_take_structural_after_ws_or_ignore(expected: bytes, token_stream: bytes) -> (bool, bytes):
+def find_and_take_structural_after_ws_or_ignore(expected: bytes, token_stream: bytes) -> Tuple[bool, bytes]:
     """
     Takes the expected structural character if it follows the leading whitespace, does nothing otherwise
     
@@ -141,7 +198,7 @@ def find_and_take_structural_after_ws_or_ignore(expected: bytes, token_stream: b
     :param token_stream: bytes to test on
     :type token_stream: bytes
     :return: Tuple. First element signifies if the structural character was found; second element represents the remaining bytes
-    :rtype: (bool, bytes)
+    :rtype: Tuple[bool, bytes]
     :raises InternalLibraryError: If the expected character is not structural
     """
     if (len(expected) != 1) or (expected not in b"[{]}:,"):
@@ -184,23 +241,19 @@ def code_point_to_bytes(code_point: int) -> bytes:
             0x80 | (code_point & 0x3F)
         ])
 
-# Section 8.2
-# However, the ABNF in this specification allows member names and
-#    string values to contain bit sequences that cannot encode Unicode
-#    characters; for example, "\uDEAD" (a single unpaired UTF-16
-#    surrogate).  Instances of this have been observed, for example, when
-#    a library truncates a UTF-16 string without checking whether the
-#    truncation split a surrogate pair.  The behavior of software that
-#    receives JSON texts containing such values is unpredictable; for
-#    example, implementations might return different values for the length
-#    of a string value or even suffer fatal runtime exceptions.
-#class InvalidSurrogatePair(Exception):
-#    pass
-
-
-
 class CharParser(AbstractThingParser):
-    def parse(self) -> (object, str):
+    """
+    Parser for individual characters, compliant with `RFC8259 Section 7 <https://datatracker.ietf.org/doc/html/rfc8259#section-7>`_ and `RFC8259 Section 8 <https://datatracker.ietf.org/doc/html/rfc8259#section-8>`_
+    """
+    def parse(self) -> Tuple[bytes, bytes]:
+        """
+        Parse a single character from the token stream.
+        
+        :returns: Tuple containing the parsed character as a byte and remaining bytes
+        :rtype: Tuple[bytes, bytes]
+        :raises NotEscaped: If a character requiring escape is not escaped
+        :raises InvalidChar: If an invalid escape sequence is encountered
+        """
         char, self._token_stream = take(self._token_stream, 1)
         print(f"Found char: {char}")
         # unescaped
@@ -238,6 +291,7 @@ class CharParser(AbstractThingParser):
                         raise InvalidChar(f"All characters of {possible_low_surrogate} are required to represent hex digits")
 
                     low_surrogate = int(possible_low_surrogate, 16)
+                    # See RFC8259 Section 8.2
                     # if not (0xDC00 <= low_surrogate <= 0xDFFF):
                     # raise InvalidSurrogatePair(f"Expected \\u{possible_low_surrogate} to be a low surrogate in a surrogate pair")
 
@@ -283,7 +337,17 @@ class CharParser(AbstractThingParser):
 
 
 class StringParser(AbstractThingParser):
-    def parse(self, utf_8=False) -> (object, str):
+    """
+    Parser for JSON strings, compliant with `RFC8259 Section 7 <https://datatracker.ietf.org/doc/html/rfc8259#section-7>`_
+    """
+    def parse(self, utf_8=False) -> Tuple[str, bytes]:
+        """
+        Parse a string from the token stream.
+        
+        :returns: Tuple containing the parsed string and remaining bytes
+        :rtype: Tuple[str, bytes]
+        :raises InvalidChar: If the string doesn't start with the double quotation mark (")
+        """
         quotation, self._token_stream = take(self._token_stream, 1)
 
         if ord(quotation) != 0x22:
@@ -297,8 +361,9 @@ class StringParser(AbstractThingParser):
             print(f"Next ord is :: {ord(peek(self._token_stream, 1)):x}\nAnd chars are {len(chars)}")
         print(f"Exited! With: {len(chars)}: {chars}")
         quotation, self._token_stream = take(self._token_stream, 1)
-        if ord(quotation) != 0x22:
-            raise InvalidChar("Expected a quotation mark \" \" \"")
+        # Never raised considering the while loop above
+        #if ord(quotation) != 0x22:
+        #    raise InvalidChar("Expected a quotation mark \" \" \"")
         if utf_8:
             print("We r decoding yooo")
             chars = chars.decode("utf8", errors="replace")
@@ -309,12 +374,20 @@ class StringParser(AbstractThingParser):
 
 
 class UIntParser(AbstractThingParser):
-    def parse(self) -> (object, str):
+    """
+    Parser for unsigned integer numbers. 
+    
+    :Note: Leading zeros are not allowed per `RFC 8259 section 6 <https://datatracker.ietf.org/doc/html/rfc8259#section-6>`_
+    """
+    def parse(self) -> Tuple[bytes, bytes]:
+        """
+        Parse an unsigned integer from the token stream.
+        
+        :returns: Tuple containing the integer as bytes and remaining bytes
+        :rtype: Tuple[bytes, bytes]
+        :raises InvalidChar: If an invalid digit is encountered
+        """
         first_dig, self._token_stream = take(self._token_stream, 1)
-        '''
-        https://datatracker.ietf.org/doc/html/rfc8259#section-6
-            Leading zeros are not allowed.
-        '''
         ord_first =  ord(first_dig)
         if ord_first == 0x30:
             #self.into_python = make_id_fn(0)
@@ -336,12 +409,29 @@ class UIntParser(AbstractThingParser):
         return num, self._token_stream
 
 
-class DecodeError(Exception):
+class NumberDecodeError(Exception):
+    """
+    Raised when a number cannot be decoded from its supposed string representation.
+    
+    :param message: Description of the decoding error
+    :type message: str
+    """
     pass
 
 # number = [ minus ] int [ frac ] [ exp ]
 class NumberParser(AbstractThingParser):
-    def parse(self) -> (object, str):
+    """
+    Parser for numbers. Compliant with `RFC 8259 Section 6 <https://datatracker.ietf.org/doc/html/rfc8259#section-6>`_
+    """
+    def parse(self) -> Tuple[float | int, bytes]:
+        """
+        Parse a number from the token stream.
+        
+        :returns: Tuple containing the parsed number as float (or int) and remaining bytes
+        :rtype: Tuple[float | int, bytes]
+        :raises InvalidChar: If an invalid number format is encountered
+        :raises NumberDecodeError: If the number cannot be decoded to float
+        """
         is_negative = False
         if ord(peek(self._token_stream, 1)) == 0x2D:
             minus, self._token_stream = take(self._token_stream, 1)
@@ -405,12 +495,23 @@ class NumberParser(AbstractThingParser):
         try:
             num = float(num.decode("utf-8"))
         except ValueError:
-            raise DecodeError(f"Cant decode number from bytes {num}")
+            raise NumberDecodeError(f"Cant decode number from bytes {num}")
         #self.into_python = make_id_fn(num)
         return num, self._token_stream
 
 class ValueParser(AbstractThingParser):
-    def parse(self, utf_8 = False) -> (object, str):
+    """
+    Parser for JSON values. Compliant with `RFC 8259 Section 3 <https://datatracker.ietf.org/doc/html/rfc8259#section-3>`_
+    """
+    def parse(self, utf_8 = False) -> Tuple[object, bytes]:
+        """
+        Parse any JSON value from the token stream.
+        
+        :returns: Tuple containing the parsed value and remaining bytes
+        :rtype: Tuple[object, bytes]
+        :raises InvalidChar: If an invalid character is encountered
+        :raises InvalidLiteral: If an invalid literal (not in [true, false, null]) is encountered
+        """
         # false / null / true
         first_char = peek(self._token_stream)
         ord_first_char = ord(first_char)
@@ -446,7 +547,7 @@ class ValueParser(AbstractThingParser):
         if (ord_first_char == 0x2D) or (0x30 <= ord_first_char <= 0x39):
             return NumberParser(self._token_stream).parse()
 
-        if ord_first_char == quotation_mark_ord:
+        if ord_first_char == b"\"":
             print(f"Will we decode ? {utf_8}")
             r = StringParser(self._token_stream).parse(utf_8)
             return r
@@ -455,7 +556,16 @@ class ValueParser(AbstractThingParser):
 
 
 class ArrayParser(AbstractThingParser):
-    def parse(self, utf_8=False) -> (object, str):
+    """
+    Parser for JSON arrays. Compliant with `RFC 8259 Section 5 <https://datatracker.ietf.org/doc/html/rfc8259#section-5>`_
+    """
+    def parse(self, utf_8=False) -> Tuple[list, bytes]:
+        """
+        Parse a JSON array from the token stream.
+        
+        :returns: Tuple containing the parsed list and remaining bytes
+        :rtype: Tuple[list, bytes]
+        """
         self._token_stream = expect_and_take_structural(b"[", self._token_stream)
 
         # is empty
@@ -479,7 +589,19 @@ class ArrayParser(AbstractThingParser):
             self._token_stream = expect_and_take_structural(b",", self._token_stream)
 
 class ObjectParser(AbstractThingParser):
-    def parse(self, utf_8 = False) -> (object, str):
+    """
+    Parser for JSON objects. Compliant with `RFC 8259 Section 4 <https://datatracker.ietf.org/doc/html/rfc8259#section-4>`_
+    
+    Objects are delimited by curly braces and contain key-value pairs.
+    Keys are strings, values can be any JSON value.
+    """
+    def parse(self, utf_8 = False) -> Tuple[dict, bytes]:
+        """
+        Parse a JSON object from the token stream.
+        
+        :returns: Tuple containing the parsed dictionary and remaining bytes
+        :rtype: Tuple[dict, bytes]
+        """
         self._token_stream = expect_and_take_structural(b"{", self._token_stream)
         #
         parsed_obj = {}
@@ -506,10 +628,29 @@ class ObjectParser(AbstractThingParser):
                 return parsed_obj, self._token_stream
 
             self._token_stream = expect_and_take_structural(b",", self._token_stream)
+
 class InvalidJSON(Exception):
+    """
+    Raised when the input is not valid JSON.
+    
+    :param message: Description of the JSON validation error
+    :type message: str
+    """
     pass
+
+
 class JsonParser(AbstractThingParser):
+    """
+    Top-level JSON parser. Compliant with `RFC 8259 <https://datatracker.ietf.org/doc/html/rfc8259>`_
+    """
     def parse(self, utf_8=False) -> object:
+        """
+        Parse a complete JSON document.
+        
+        :returns: The parsed JSON object
+        :rtype: object
+        :raises InvalidJSON: If the input has extra content
+        """
         self._token_stream = take_ws(self._token_stream)
 
         print(f"Json utf_8: {utf_8}")
