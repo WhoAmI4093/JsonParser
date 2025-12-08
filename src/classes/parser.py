@@ -80,8 +80,43 @@ def FindExpectedStructuralAfterWS(expected: str, token_stream: str) -> bool:
         return True
     except InvalidChar:
         return False
-def int_to_bytes(x: int) -> bytes:
-    return x.to_bytes((x.bit_length() + 7) // 8, 'big')
+def code_point_to_bytes(code_point: int) -> bytes:
+    if code_point <= 0x7F:
+        return bytes([code_point])
+    elif code_point <= 0x7FF:
+        return bytes([
+            0xC0 | (code_point >> 6),
+            0x80 | (code_point & 0x3F)
+        ])
+    elif code_point <= 0xFFFF:
+        return bytes([
+            0xE0 | (code_point >> 12),
+            0x80 | ((code_point >> 6) & 0x3F),
+            0x80 | (code_point & 0x3F)
+        ])
+    else:
+        return bytes([
+            0xF0 | (code_point >> 18),
+            0x80 | ((code_point >> 12) & 0x3F),
+            0x80 | ((code_point >> 6) & 0x3F),
+            0x80 | (code_point & 0x3F)
+        ])
+
+# Section 8.2
+# However, the ABNF in this specification allows member names and
+#    string values to contain bit sequences that cannot encode Unicode
+#    characters; for example, "\uDEAD" (a single unpaired UTF-16
+#    surrogate).  Instances of this have been observed, for example, when
+#    a library truncates a UTF-16 string without checking whether the
+#    truncation split a surrogate pair.  The behavior of software that
+#    receives JSON texts containing such values is unpredictable; for
+#    example, implementations might return different values for the length
+#    of a string value or even suffer fatal runtime exceptions.
+#class InvalidSurrogatePair(Exception):
+#    pass
+
+
+
 class CharParser(AbstractThingParser):
     def parse(self) -> (object, str):
         char, self._token_stream = take(self._token_stream, 1)
@@ -110,9 +145,38 @@ class CharParser(AbstractThingParser):
                 raise InvalidChar(f"All characters of {next_four_characters} are required to represent hex digits")
 
             returning_ord = int(next_four_characters, 16)
+
+            # is a high surrogate?
+            if (0xD800 < returning_ord <= 0xD8FF) and len(self._token_stream) >= 6:
+                possible_low_surrogate = peek(self._token_stream, 6)
+
+                surrage_escape, possible_low_surrogate = take(possible_low_surrogate, 2)
+                if surrage_escape == b"\u":
+                    if not all(map(lambda char: (char in hex_dig) or (char in lower_hex_dig), possible_low_surrogate)):
+                        raise InvalidChar(f"All characters of {possible_low_surrogate} are required to represent hex digits")
+
+                    low_surrogate = int(possible_low_surrogate, 16)
+                    # if not (0xDC00 <= low_surrogate <= 0xDFFF):
+                    # raise InvalidSurrogatePair(f"Expected \\u{possible_low_surrogate} to be a low surrogate in a surrogate pair")
+
+                    code_point = 0x10000 + ((returning_ord - 0xD800) * 2**10) + (low_surrogate - 0xDC00)
+                    print(f"Surrogate code point {code_point:x}")
+                    result = code_point_to_bytes(code_point)
+                    #code_point_bytes = int_to_bytes(code_point)
+                    print(f"Surrogate bytes = {result}")
+
+                    # take the surrogate
+                    _, self._token_stream = take(self._token_stream, 6)
+
+                    self.into_python = make_id_fn(result)
+                    return result, self._token_stream
+                    # raise InvalidSurrogatePair(f"Expected \\u{possible_low_surrogate} (high surrogate) to be followed with a low surrogate, which should be escaped with \\u too")
+
+
+
             print(f"Int ord: {returning_ord}")
             self.into_python = make_id_fn(chr(returning_ord))
-            return int_to_bytes(returning_ord), self._token_stream
+            return code_point_to_bytes(returning_ord), self._token_stream
 
         escaped_char, self._token_stream = take(self._token_stream, 1)
         #escaped_char_ord = ord(escaped_char)
@@ -155,7 +219,7 @@ class StringParser(AbstractThingParser):
             raise InvalidChar("Expected a quotation mark \" \" \"")
         if utf_8:
             print("We r decoding yooo")
-            chars = chars.decode("utf16", errors="replace")
+            chars = chars.decode("utf8", errors="replace")
             print(f"Decoded to {chars}")
         self.into_python = make_id_fn(chars)
         return chars, self._token_stream
