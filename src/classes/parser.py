@@ -49,11 +49,7 @@ def make_id_fn(to_reflect):
 """
 
 class InternalLibraryError(Exception):
-    def __init__(self, msg: str):
-        def throw():
-            raise InternalLibraryError(msg)
-
-        self.throw = throw
+    pass
 class NotEscaped(Exception):
     pass
 
@@ -70,7 +66,7 @@ class AbstractThingParser:
         # self.into_python = InternalLibraryError("Internal error").throw
 
     def parse(self) -> (object, bytes):
-        InternalLibraryError("Cannot parse an abstract class").throw()
+        raise InternalLibraryError("Cannot parse an abstract class")
 
 def take_ws(token_stream: bytes) -> bytes:
     """
@@ -106,7 +102,7 @@ def expect_and_take_structural(expected: bytes, token_stream: bytes) -> bytes:
     :raises InvalidChar: If the first character after leading whitespace is not the expected one
     """
     if (len(expected) != 1) or expected not in b"[{]}:,":
-        InternalLibraryError("Expected character is not structural").throw()
+        raise InternalLibraryError("Expected character is not structural")
     _token_stream = take_ws(token_stream)
     char, _token_stream = take(_token_stream, 1)
     if char != expected:
@@ -128,7 +124,7 @@ def find_expected_structural_after_ws(expected: bytes, token_stream: bytes) -> b
     :raises InternalLibraryError: If the expected character is not structural
     """
     if expected not in b"[{]}:,":
-        InternalLibraryError("Expected character is not structural").throw()
+        raise InternalLibraryError("Expected character is not structural")
     _token_stream = take_ws(token_stream)
     try:
         expect_and_take_structural(expected, token_stream)
@@ -149,7 +145,7 @@ def find_and_take_structural_after_ws_or_ignore(expected: bytes, token_stream: b
     :raises InternalLibraryError: If the expected character is not structural
     """
     if (len(expected) != 1) or (expected not in b"[{]}:,"):
-        InternalLibraryError("Expected character is not structural").throw()
+        raise InternalLibraryError("Expected character is not structural")
     _token_stream = take_ws(token_stream)
     try:
         expect_and_take_structural(expected, _token_stream)
@@ -237,7 +233,7 @@ class CharParser(AbstractThingParser):
                 possible_low_surrogate = peek(self._token_stream, 6)
 
                 surrage_escape, possible_low_surrogate = take(possible_low_surrogate, 2)
-                if surrage_escape == b"\u":
+                if surrage_escape == b"\\u":
                     if not all(map(lambda char: (char in hex_dig) or (char in lower_hex_dig), possible_low_surrogate)):
                         raise InvalidChar(f"All characters of {possible_low_surrogate} are required to represent hex digits")
 
