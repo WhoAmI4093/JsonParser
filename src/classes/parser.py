@@ -2,7 +2,7 @@ begin_array_ord = 0x5B
 begin_object_ord = 0x7B
 quotation_mark_ord = 0x22
 
-class UnexcpectedEOL(Exception):
+class UnexpectedEOL(Exception):
     pass
 
 
@@ -20,7 +20,7 @@ def take(s: bytes, n: int) -> (bytes, bytes):
     :raises UnexcpectedEOL: If `s` contains less than `n` bytes
     """
     if len(s) < n:
-        raise UnexcpectedEOL(f"Expected the string to contain at least {n} characters, but string {s} does not have that many")
+        raise UnexpectedEOL(f"Expected the string to contain at least {n} characters, but string {s} does not have that many")
     #print(f"Took {s[:n]}")
     return s[:n], s[n:]
 
@@ -37,7 +37,7 @@ def peek(s: bytes, n: int = 1) -> bytes:
     :raises UnexcpectedEOL: If `s` contains less than `n` bytes
     """
     if len(s) < n:
-        raise UnexcpectedEOL(f"Expected the string to contain at least {n} characters, but string {s} does not have that many")
+        raise UnexpectedEOL(f"Expected the string to contain at least {n} characters, but string {s} does not have that many")
     #print(f"peeked {s[:n]}")
     return s[:n]
 
@@ -72,7 +72,7 @@ class AbstractThingParser:
     def parse(self) -> (object, bytes):
         InternalLibraryError("Cannot parse an abstract class").throw()
 
-def TakeWS(token_stream: bytes) -> bytes:
+def take_ws(token_stream: bytes) -> bytes:
     """
     Removes all leading whitespace
     
@@ -92,7 +92,7 @@ def TakeWS(token_stream: bytes) -> bytes:
 
 
 
-def ExcpectAndTakeStructural(expected: bytes, token_stream: bytes) -> bytes:
+def expect_and_take_structural(expected: bytes, token_stream: bytes) -> bytes:
     """
     Takes a specific structural character consuming leading whitespace in the process
     
@@ -107,23 +107,55 @@ def ExcpectAndTakeStructural(expected: bytes, token_stream: bytes) -> bytes:
     """
     if (len(expected) != 1) or expected not in b"[{]}:,":
         InternalLibraryError("Expected character is not structural").throw()
-    _token_stream = TakeWS(token_stream)
+    _token_stream = take_ws(token_stream)
     char, _token_stream = take(_token_stream, 1)
     if char != expected:
         raise InvalidChar(f"Expected {expected}, found {char}")
-    _token_stream = TakeWS(_token_stream)
+    _token_stream = take_ws(_token_stream)
     return _token_stream
 
-# todo! Document after refactoring IGNORE FOR NOW
-def FindExpectedStructuralAfterWS(expected: str, token_stream: str) -> bool:
+# refactor to reduce whitespace overhead in ValueParser
+def find_expected_structural_after_ws(expected: bytes, token_stream: bytes) -> bool:
+    """
+    Tests if a specific structural character follows after leading whitespace
+    
+    :param expected: Expected structural character
+    :type expected: bytes
+    :param token_stream: bytes to test on
+    :type token_stream: bytes
+    :return: Whether or not the expected structural character is the first one after the leading whitespace
+    :rtype: bool
+    :raises InternalLibraryError: If the expected character is not structural
+    """
     if expected not in b"[{]}:,":
         InternalLibraryError("Expected character is not structural").throw()
-    _token_stream = TakeWS(token_stream)
+    _token_stream = take_ws(token_stream)
     try:
-        ExcpectAndTakeStructural(expected, token_stream)
+        expect_and_take_structural(expected, token_stream)
         return True
     except InvalidChar:
         return False
+    
+def find_and_take_structural_after_ws_or_ignore(expected: bytes, token_stream: bytes) -> (bool, bytes):
+    """
+    Takes the expected structural character if it follows the leading whitespace, does nothing otherwise
+    
+    :param expected: Expected structural character
+    :type expected: bytes
+    :param token_stream: bytes to test on
+    :type token_stream: bytes
+    :return: Tuple. First element signifies if the structural character was found; second element represents the remaining bytes
+    :rtype: (bool, bytes)
+    :raises InternalLibraryError: If the expected character is not structural
+    """
+    if (len(expected) != 1) or (expected not in b"[{]}:,"):
+        InternalLibraryError("Expected character is not structural").throw()
+    _token_stream = take_ws(token_stream)
+    try:
+        expect_and_take_structural(expected, _token_stream)
+        return True, _token_stream
+    except InvalidChar:
+        return False, token_stream
     
 def code_point_to_bytes(code_point: int) -> bytes:
     """
@@ -409,10 +441,10 @@ class ValueParser(AbstractThingParser):
                 return True, self._token_stream
         print(f"Utf-8 {utf_8}")
 
-        if FindExpectedStructuralAfterWS(b"{", self._token_stream):
+        if find_expected_structural_after_ws(b"{", self._token_stream):
             return ObjectParser(self._token_stream).parse(utf_8)
 
-        if FindExpectedStructuralAfterWS(b"[", self._token_stream):
+        if find_expected_structural_after_ws(b"[", self._token_stream):
             return ArrayParser(self._token_stream).parse(utf_8)
 
         if (ord_first_char == 0x2D) or (0x30 <= ord_first_char <= 0x39):
@@ -428,7 +460,7 @@ class ValueParser(AbstractThingParser):
 
 class ArrayParser(AbstractThingParser):
     def parse(self, utf_8=False) -> (object, str):
-        self._token_stream = ExcpectAndTakeStructural(b"[", self._token_stream)
+        self._token_stream = expect_and_take_structural(b"[", self._token_stream)
 
         # is empty
         if ord(peek(self._token_stream, 1)) == 0x5D:
@@ -440,47 +472,54 @@ class ArrayParser(AbstractThingParser):
         while True:
             value, self._token_stream = ValueParser(self._token_stream).parse(utf_8)
             parsed_array.append(value)
-            if FindExpectedStructuralAfterWS(b"]", self._token_stream):
-                self._token_stream = ExcpectAndTakeStructural(b"]", self._token_stream)
+
+            found_end_array, self._token_stream = find_and_take_structural_after_ws_or_ignore(b"]", self._token_stream)
+
+            if found_end_array:
+                #self._token_stream = ExcpectAndTakeStructural(b"]", self._token_stream)
                 #self.into_python = make_id_fn(parsed_array)
                 return parsed_array, self._token_stream
 
-            self._token_stream = ExcpectAndTakeStructural(b",", self._token_stream)
+            self._token_stream = expect_and_take_structural(b",", self._token_stream)
 
 class ObjectParser(AbstractThingParser):
     def parse(self, utf_8 = False) -> (object, str):
-        self._token_stream = ExcpectAndTakeStructural(b"{", self._token_stream)
+        self._token_stream = expect_and_take_structural(b"{", self._token_stream)
         #
         parsed_obj = {}
         # if empty
-        if FindExpectedStructuralAfterWS(b"}", self._token_stream):
-            self._token_stream = ExcpectAndTakeStructural(b"}", self._token_stream)
+        found_end_object, self._token_stream = find_and_take_structural_after_ws_or_ignore(b"}", self._token_stream)
+
+        if found_end_object:
+            #self._token_stream = ExcpectAndTakeStructural(b"}", self._token_stream)
             #self.into_python = make_id_fn(parsed_obj)
             return parsed_obj, self._token_stream
         while True:
             ident, self._token_stream = StringParser(self._token_stream).parse(utf_8)
-            self._token_stream = ExcpectAndTakeStructural(b":", self._token_stream)
+            self._token_stream = expect_and_take_structural(b":", self._token_stream)
 
             value, self._token_stream = ValueParser(self._token_stream).parse(utf_8)
 
             parsed_obj[ident] = value
 
-            if FindExpectedStructuralAfterWS(b"}", self._token_stream):
-                self._token_stream = ExcpectAndTakeStructural(b"}", self._token_stream)
+            found_end_object, self._token_stream = find_and_take_structural_after_ws_or_ignore(b"}", self._token_stream)
+
+            if found_end_object:
+                #self._token_stream = ExcpectAndTakeStructural(b"}", self._token_stream)
                 #self.into_python = make_id_fn(parsed_obj)
                 return parsed_obj, self._token_stream
 
-            self._token_stream = ExcpectAndTakeStructural(b",", self._token_stream)
+            self._token_stream = expect_and_take_structural(b",", self._token_stream)
 class InvalidJSON(Exception):
     pass
 class JsonParser(AbstractThingParser):
     def parse(self, utf_8=False) -> object:
-        self._token_stream = TakeWS(self._token_stream)
+        self._token_stream = take_ws(self._token_stream)
 
         print(f"Json utf_8: {utf_8}")
         value, self._token_stream = ValueParser(self._token_stream).parse(utf_8)
 
-        self._token_stream = TakeWS(self._token_stream)
+        self._token_stream = take_ws(self._token_stream)
         if len(self._token_stream) != 0:
             raise InvalidJSON("JSON string must end with optional whitespace")
 

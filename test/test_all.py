@@ -3,7 +3,7 @@ import unittest
 import json
 import pytest
 import msgspec
-from src.classes.parser import StringParser, JsonParser, NotEscaped, InvalidChar, InvalidLiteral, UnexcpectedEOL, \
+from src.classes.parser import StringParser, JsonParser, NotEscaped, InvalidChar, InvalidLiteral, UnexpectedEOL, \
     InvalidJSON, DecodeError
 from src.classes.Stringifier import object_stringify, value_stringify
 import sys
@@ -20,7 +20,7 @@ class JsonParserTests(unittest.TestCase):
 
     def test_string_without_end(self):
         s = b"\"start"
-        with pytest.raises(UnexcpectedEOL):
+        with pytest.raises(UnexpectedEOL):
             parsed, _ = StringParser(s).parse()
 
     def test_assert_eq(self):
@@ -38,7 +38,7 @@ from os import listdir
 from os.path import isfile, join
 parsing_files = [f for f in listdir("test/test_parsing") if isfile(join("test/test_parsing", f))]
 transform_files = [f for f in listdir("test/test_transform") if isfile(join("test/test_transform", f))]
-errors = ( NotEscaped, InvalidChar, InvalidLiteral, UnexcpectedEOL, InvalidJSON, DecodeError )
+errors = ( NotEscaped, InvalidChar, InvalidLiteral, UnexpectedEOL, InvalidJSON, DecodeError )
 
 
 @pytest.mark.parametrize("file", parsing_files)
