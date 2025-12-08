@@ -40,7 +40,6 @@ parsing_files = [f for f in listdir("test/test_parsing") if isfile(join("test/te
 transform_files = [f for f in listdir("test/test_transform") if isfile(join("test/test_transform", f))]
 errors = ( NotEscaped, InvalidChar, InvalidLiteral, UnexpectedEOL, InvalidJSON, NumberDecodeError )
 
-
 @pytest.mark.parametrize("file", parsing_files)
 def test_parsing(file):
     contents = open(f"test/test_parsing/{file}", mode="rb").read()

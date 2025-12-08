@@ -205,7 +205,7 @@ def find_and_take_structural_after_ws_or_ignore(expected: bytes, token_stream: b
         raise InternalLibraryError("Expected character is not structural")
     _token_stream = take_ws(token_stream)
     try:
-        expect_and_take_structural(expected, _token_stream)
+        _token_stream = expect_and_take_structural(expected, _token_stream)
         return True, _token_stream
     except InvalidChar:
         return False, token_stream
@@ -547,7 +547,7 @@ class ValueParser(AbstractThingParser):
         if (ord_first_char == 0x2D) or (0x30 <= ord_first_char <= 0x39):
             return NumberParser(self._token_stream).parse()
 
-        if ord_first_char == b"\"":
+        if first_char == b"\"":
             print(f"Will we decode ? {utf_8}")
             r = StringParser(self._token_stream).parse(utf_8)
             return r
