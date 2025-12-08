@@ -17,7 +17,7 @@ def take(s: bytes, n: int) -> (bytes, bytes):
     :type n: int
     :returns: Tuple: (first `n` bytes, remaining bytes)
     :rtype: (bytes, bytes)
-    :raises UnexcpectedEOL: If `s` contains less than `n` bytes
+    :raises UnexpectedEOL: If `s` contains less than `n` bytes
     """
     if len(s) < n:
         raise UnexpectedEOL(f"Expected the string to contain at least {n} characters, but string {s} does not have that many")
@@ -34,7 +34,7 @@ def peek(s: bytes, n: int = 1) -> bytes:
     :type n: int
     :returns: First `n` bytes of `s`
     :rtype: bytes
-    :raises UnexcpectedEOL: If `s` contains less than `n` bytes
+    :raises UnexpectedEOL: If `s` contains less than `n` bytes
     """
     if len(s) < n:
         raise UnexpectedEOL(f"Expected the string to contain at least {n} characters, but string {s} does not have that many")
