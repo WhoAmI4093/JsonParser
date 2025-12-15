@@ -165,5 +165,7 @@ cython_debug/
 docs/
 # Development
 #.idea/
+.idea/discord.xml
+.idea/fastRequest/
 .fastRequest
 .dev/
