@@ -3,89 +3,13 @@ JSON Parser Implementation
 
 This module implements a JSON parser according to RFC 8259 specification.
 It provides classes for parsing various JSON elements including strings,
-numbers, arrays, objects, and unicode escape sequences.
+numbers, arrays, objects, and Unicode escape sequences.
 """
 
 
 from typing import Tuple
-
-
-class UnexpectedEOL(Exception):
-    """
-    Raised when input byte string ends, but the parser did not expect it to
-
-    :param message: Description of the error
-    :type message: str
-    """
-    pass
-
-
-def take(s: bytes, n: int) -> Tuple[bytes, bytes]:
-    """
-    Splits bytes object returning the first n bytes and everything afterwards
-
-    :param s: Input bytes
-    :type s: bytes
-    :param n: Amount of bytes to take
-    :type n: int
-    :returns: Tuple: (first n bytes, remaining bytes)
-    :rtype: Tuple[bytes, bytes]
-    :raises UnexpectedEOL: If s contains less than n bytes
-    """
-    if len(s) < n:
-        raise UnexpectedEOL(f"Expected the string to contain at least {n} characters,"
-                            f" but string {s} does not have that many")
-    # print(f"Took {s[:n]}")
-    return s[:n], s[n:]
-
-
-def peek(s: bytes, n: int = 1) -> bytes:
-    """
-    "Peeks" the first n bytes of s
-
-    :param s: Input bytes
-    :type s: bytes
-    :param n: Amount of bytes to peek
-    :type n: int
-    :returns: First n bytes of s
-    :rtype: bytes
-    :raises UnexpectedEOL: If s contains less than n bytes
-    """
-    if len(s) < n:
-        raise UnexpectedEOL(f"Expected the string to contain at least {n} characters,"
-                            f" but string {s} does not have that many")
-    # print(f"peeked {s[:n]}")
-    return s[:n]
-
-
-class InternalLibraryError(Exception):
-    """
-    Raised when an internal error occurs in the parser implementation. Should never occur during intended usage
-
-    :param message: Description of the internal error
-    :type message: str
-    """
-    pass
-
-
-class NotEscaped(Exception):
-    """
-    Raised when a character that requires escaping is not escaped.
-
-    :param message: Description of the escaping error
-    :type message: str
-    """
-    pass
-
-
-class InvalidChar(Exception):
-    """
-    Raised when an unexpected character is encountered during parsing.
-
-    :param message: Description of the invalid character error
-    :type message: str
-    """
-    pass
+from .errors import *
+from .helpers import *
 
 
 class InvalidLiteral(Exception):
@@ -126,126 +50,6 @@ class AbstractThingParser:
         :raises InternalLibraryError: If called on the abstract base class
         """
         raise InternalLibraryError("Cannot parse an abstract class")
-
-
-def take_ws(token_stream: bytes) -> bytes:
-    """
-    Removes all leading whitespace
-
-    :param token_stream: Bytes to remove whitespace from
-    :type token_stream: bytes
-    :return: Bytes without leading whitespace
-    :rtype: bytes
-    """
-    if len(token_stream) == 0:
-        return token_stream
-    _token_stream = token_stream
-    # peeked = peek(_token_stream)
-    while len(_token_stream) >= 1 and ord(peek(_token_stream)) in [0x20, 0x09, 0x0A, 0x0D]:
-        _, _token_stream = take(_token_stream, 1)
-
-    return _token_stream
-
-
-def expect_and_take_structural(expected: bytes, token_stream: bytes) -> bytes:
-    """
-    Takes a specific structural character consuming leading whitespace in the process
-
-    :param expected: Expected structural character
-    :type expected: bytes
-    :param token_stream: Bytes to take the structural character from
-    :type token_stream: bytes
-    :return: Remaining bytes after taking the structural character
-    :rtype: bytes
-    :raises InternalLibraryError: If the expected character is not structural
-    :raises InvalidChar: If the first character after leading whitespace is not the expected one
-    """
-    if (len(expected) != 1) or expected not in b"[{]}:,":
-        raise InternalLibraryError("Expected character is not structural")
-    _token_stream = take_ws(token_stream)
-    char, _token_stream = take(_token_stream, 1)
-    if char != expected:
-        raise InvalidChar(f"Expected {expected}, found {char}")
-    _token_stream = take_ws(_token_stream)
-    return _token_stream
-
-
-# refactor to reduce whitespace overhead in ValueParser
-def find_expected_structural_after_ws(expected: bytes, token_stream: bytes) -> bool:
-    """
-    Tests if a specific structural character follows after leading whitespace
-
-    :param expected: Expected structural character
-    :type expected: bytes
-    :param token_stream: bytes to test on
-    :type token_stream: bytes
-    :return: Whether or not the expected structural character is the first one after the leading whitespace
-    :rtype: bool
-    :raises InternalLibraryError: If the expected character is not structural
-    """
-    if expected not in b"[{]}:,":
-        raise InternalLibraryError("Expected character is not structural")
-    _token_stream = take_ws(token_stream)
-    try:
-        expect_and_take_structural(expected, token_stream)
-        return True
-    except InvalidChar:
-        return False
-
-
-def find_and_take_structural_after_ws_or_ignore(expected: bytes, token_stream: bytes) -> Tuple[bool, bytes]:
-    """
-    Takes the expected structural character if it follows the leading whitespace, does nothing otherwise
-
-    :param expected: Expected structural character
-    :type expected: bytes
-    :param token_stream: bytes to test on
-    :type token_stream: bytes
-    :return: Tuple. First element signifies if the structural character was found; second element represents the remaining bytes
-    :rtype: Tuple[bool, bytes]
-    :raises InternalLibraryError: If the expected character is not structural
-    """
-    if (len(expected) != 1) or (expected not in b"[{]}:,"):
-        raise InternalLibraryError("Expected character is not structural")
-    _token_stream = take_ws(token_stream)
-    try:
-        _token_stream = expect_and_take_structural(expected, _token_stream)
-        return True, _token_stream
-    except InvalidChar:
-        return False, token_stream
-
-
-def code_point_to_bytes(code_point: int) -> bytes:
-    """
-    Translated an interger character codepoint into bytes representing utf-8
-
-    :param code_point: Codepoint to convert
-    :type code_point: int
-    :return: Bytes representing the relevant character (utf-8 encoded)
-    :rtype: bytes
-    """
-    if code_point <= 0x7F:
-        return bytes([code_point])
-    elif code_point <= 0x7FF:
-        return bytes([
-            0xC0 | (code_point >> 6),
-            0x80 | (code_point & 0x3F)
-        ])
-    elif code_point <= 0xFFFF:
-        return bytes([
-            0xE0 | (code_point >> 12),
-            0x80 | ((code_point >> 6) & 0x3F),
-            0x80 | (code_point & 0x3F)
-        ])
-    else:
-        # todo! This needs to have an exception if the codepoint is too large
-        return bytes([
-            0xF0 | (code_point >> 18),
-            0x80 | ((code_point >> 12) & 0x3F),
-            0x80 | ((code_point >> 6) & 0x3F),
-            0x80 | (code_point & 0x3F)
-        ])
-
 
 class CharParser(AbstractThingParser):
     """
@@ -411,15 +215,6 @@ class UIntParser(AbstractThingParser):
         #self.into_python = make_id_fn(num)
         return num, self._token_stream
 
-
-class NumberDecodeError(Exception):
-    """
-    Raised when a number cannot be decoded from its supposed string representation.
-
-    :param message: Description of the decoding error
-    :type message: str
-    """
-    pass
 
 
 # number = [ minus ] int [ frac ] [ exp ]
@@ -594,8 +389,6 @@ class ArrayParser(AbstractThingParser):
                                                                                               self._token_stream)
 
             if found_end_array:
-                # self._token_stream = ExcpectAndTakeStructural(b"]", self._token_stream)
-                # self.into_python = make_id_fn(parsed_array)
                 return parsed_array, self._token_stream
 
             self._token_stream = expect_and_take_structural(b",", self._token_stream)
@@ -645,14 +438,7 @@ class ObjectParser(AbstractThingParser):
             self._token_stream = expect_and_take_structural(b",", self._token_stream)
 
 
-class InvalidJSON(Exception):
-    """
-    Raised when the input is not valid JSON.
 
-    :param message: Description of the JSON validation error
-    :type message: str
-    """
-    pass
 
 
 class JsonParser(AbstractThingParser):
