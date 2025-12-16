@@ -11,17 +11,6 @@ from typing import Tuple
 from .errors import *
 from .helpers import *
 
-
-class InvalidLiteral(Exception):
-    """
-    Raised when an invalid literal value (not in [true, false, null]) is encountered.
-
-    :param message: Description of the invalid literal error
-    :type message: str
-    """
-    pass
-
-
 class AbstractThingParser:
     """
     Abstract base class for all JSON parsers.
@@ -51,6 +40,7 @@ class AbstractThingParser:
         """
         raise InternalLibraryError("Cannot parse an abstract class")
 
+
 class CharParser(AbstractThingParser):
     """
     Parser for individual characters, compliant with `RFC8259 Section 7 <https://datatracker.ietf.org/doc/html/rfc8259#section-7>`_ and `RFC8259 Section 8 <https://datatracker.ietf.org/doc/html/rfc8259#section-8>`_
@@ -65,7 +55,7 @@ class CharParser(AbstractThingParser):
         :raises InvalidChar: If an invalid escape sequence is encountered
         """
         char, self._token_stream = take(self._token_stream, 1)
-        print(f"Found char: {char}")
+
         # unescaped
         char_ord = ord(char)
         if (0x20 <= char_ord <= 0x21) or (0x23 <= char_ord <= 0x5B) or (0x5D <= char_ord <= 0x10FFFF):
@@ -79,9 +69,6 @@ class CharParser(AbstractThingParser):
         next_char = peek(self._token_stream, 1)
         if ord(next_char) == 0x0075:
             u, self._token_stream = take(self._token_stream, 1)
-            # if ord(u) != 0x0075:
-            #    raise InvalidChar("Expected \"u\" to denote an escaped unicode")
-
             hex_dig = b"0123456789ABCDEF"
             lower_hex_dig = b"abcdef"
             next_four_characters, self._token_stream = take(self._token_stream, 4)
@@ -102,24 +89,20 @@ class CharParser(AbstractThingParser):
                                           f" are required to represent hex digits")
 
                     low_surrogate = int(possible_low_surrogate, 16)
+
                     # See RFC8259 Section 8.2
                     # if not (0xDC00 <= low_surrogate <= 0xDFFF):
                     # raise InvalidSurrogatePair(f"Expected \\u{possible_low_surrogate} to be a low surrogate in a surrogate pair")
 
                     code_point = 0x10000 + ((returning_ord - 0xD800) * 2**10) + (low_surrogate - 0xDC00)
-                    print(f"Surrogate code point {code_point:x}")
+
                     result = code_point_to_bytes(code_point)
-                    #code_point_bytes = int_to_bytes(code_point)
-                    print(f"Surrogate bytes = {result}")
 
                     # take the surrogate
                     _, self._token_stream = take(self._token_stream, 6)
 
                     return result, self._token_stream
 
-
-
-            print(f"Int ord: {returning_ord}")
             # self.into_python = make_id_fn(chr(returning_ord))
             return code_point_to_bytes(returning_ord), self._token_stream
 
@@ -149,7 +132,7 @@ class StringParser(AbstractThingParser):
     """
     Parser for JSON strings, compliant with `RFC8259 Section 7 <https://datatracker.ietf.org/doc/html/rfc8259#section-7>`_
     """
-    def parse(self, utf_8=False) -> Tuple[str, bytes]:
+    def parse(self) -> Tuple[str, bytes]:
         """
         Parse a string from the token stream.
 
@@ -163,20 +146,14 @@ class StringParser(AbstractThingParser):
             raise InvalidChar("Expected a quotation mark \" \" \"")
 
         chars = b""
-        print(f"Next ord is :: {ord(peek(self._token_stream, 1)):x}")
         while ord(peek(self._token_stream, 1)) != 0x22:
             char, self._token_stream = CharParser(self._token_stream).parse()
             chars += char
-            print(f"Next ord is :: {ord(peek(self._token_stream, 1)):x}\nAnd chars are {len(chars)}")
-        print(f"Exited! With: {len(chars)}: {chars}")
         quotation, self._token_stream = take(self._token_stream, 1)
         # Never raised considering the while loop above
         # if ord(quotation) != 0x22:
         #    raise InvalidChar("Expected a quotation mark \" \" \"")
-        if utf_8:
-            print("We r decoding yooo")
-            chars = chars.decode("utf8", errors="replace")
-            print(f"Decoded to {chars}")
+        chars = chars.decode("utf8", errors="replace")
         # self.into_python = make_id_fn(chars)
         return chars, self._token_stream
 
@@ -198,8 +175,6 @@ class UIntParser(AbstractThingParser):
         first_dig, self._token_stream = take(self._token_stream, 1)
         ord_first = ord(first_dig)
         if ord_first == 0x30:
-            # self.into_python = make_id_fn(0)
-
             return b"0", self._token_stream
 
         if not (0x31 <= ord_first <= 0x45):
@@ -214,7 +189,6 @@ class UIntParser(AbstractThingParser):
         num = string_representation
         #self.into_python = make_id_fn(num)
         return num, self._token_stream
-
 
 
 # number = [ minus ] int [ frac ] [ exp ]
@@ -286,11 +260,7 @@ class NumberParser(AbstractThingParser):
         else:
             exponent = b"0"
         sign = b"+" if not is_negative else b"-"
-        print(int_part is int, sign is int)
         num = sign + int_part
-
-        # num = sign * (middle_part * 10 ** int(exponent))
-        print("exp:", exponent, exponent[0])
         try:
             #                                    negative exponent
             if frac_part_representation != b"" or exponent[0] == 45:
@@ -310,7 +280,7 @@ class ValueParser(AbstractThingParser):
     """
     Parser for JSON values. Compliant with `RFC 8259 Section 3 <https://datatracker.ietf.org/doc/html/rfc8259#section-3>`_
     """
-    def parse(self, utf_8=False) -> Tuple[object, bytes]:
+    def parse(self) -> Tuple[object, bytes]:
         """
         Parse any JSON value from the token stream.
 
@@ -342,20 +312,18 @@ class ValueParser(AbstractThingParser):
                     raise InvalidLiteral(f"Invalid literal value: expected true, received {expected_true}")
                 # self.into_python = make_id_fn(True)
                 return True, self._token_stream
-        print(f"Utf-8 {utf_8}")
 
         if find_expected_structural_after_ws(b"{", self._token_stream):
-            return ObjectParser(self._token_stream).parse(utf_8)
+            return ObjectParser(self._token_stream).parse()
 
         if find_expected_structural_after_ws(b"[", self._token_stream):
-            return ArrayParser(self._token_stream).parse(utf_8)
+            return ArrayParser(self._token_stream).parse()
 
         if (ord_first_char == 0x2D) or (0x30 <= ord_first_char <= 0x39):
             return NumberParser(self._token_stream).parse()
 
         if first_char == b"\"":
-            print(f"Will we decode ? {utf_8}")
-            r = StringParser(self._token_stream).parse(utf_8)
+            r = StringParser(self._token_stream).parse()
             return r
 
         raise InvalidChar(f"Unexpected character in value: {first_char} with ord {ord_first_char:x}")
@@ -365,7 +333,7 @@ class ArrayParser(AbstractThingParser):
     """
     Parser for JSON arrays. Compliant with `RFC 8259 Section 5 <https://datatracker.ietf.org/doc/html/rfc8259#section-5>`_
     """
-    def parse(self, utf_8=False) -> Tuple[list, bytes]:
+    def parse(self) -> Tuple[list, bytes]:
         """
         Parse a JSON array from the token stream.
 
@@ -382,7 +350,7 @@ class ArrayParser(AbstractThingParser):
 
         parsed_array = []
         while True:
-            value, self._token_stream = ValueParser(self._token_stream).parse(utf_8)
+            value, self._token_stream = ValueParser(self._token_stream).parse()
             parsed_array.append(value)
 
             found_end_array, self._token_stream = find_and_take_structural_after_ws_or_ignore(b"]",
@@ -401,7 +369,7 @@ class ObjectParser(AbstractThingParser):
     Objects are delimited by curly braces and contain key-value pairs.
     Keys are strings, values can be any JSON value.
     """
-    def parse(self, utf_8=False) -> Tuple[dict, bytes]:
+    def parse(self) -> Tuple[dict, bytes]:
         """
         Parse a JSON object from the token stream.
 
@@ -420,10 +388,10 @@ class ObjectParser(AbstractThingParser):
             # self.into_python = make_id_fn(parsed_obj)
             return parsed_obj, self._token_stream
         while True:
-            ident, self._token_stream = StringParser(self._token_stream).parse(utf_8)
+            ident, self._token_stream = StringParser(self._token_stream).parse()
             self._token_stream = expect_and_take_structural(b":", self._token_stream)
 
-            value, self._token_stream = ValueParser(self._token_stream).parse(utf_8)
+            value, self._token_stream = ValueParser(self._token_stream).parse()
 
             parsed_obj[ident] = value
 
@@ -438,14 +406,11 @@ class ObjectParser(AbstractThingParser):
             self._token_stream = expect_and_take_structural(b",", self._token_stream)
 
 
-
-
-
 class JsonParser(AbstractThingParser):
     """
     Top-level JSON parser. Compliant with `RFC 8259 <https://datatracker.ietf.org/doc/html/rfc8259>`_
     """
-    def parse(self, utf_8=False) -> object:
+    def parse(self) -> object:
         """
         Parse a complete JSON document.
 
@@ -455,8 +420,7 @@ class JsonParser(AbstractThingParser):
         """
         self._token_stream = take_ws(self._token_stream)
 
-        print(f"Json utf_8: {utf_8}")
-        value, self._token_stream = ValueParser(self._token_stream).parse(utf_8)
+        value, self._token_stream = ValueParser(self._token_stream).parse()
 
         self._token_stream = take_ws(self._token_stream)
         if len(self._token_stream) != 0:

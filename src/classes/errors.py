@@ -58,3 +58,21 @@ class NumberDecodeError(Exception):
     pass
 
 
+class InvalidLiteral(Exception):
+    """
+    Raised when an invalid literal value (not in [true, false, null]) is encountered.
+
+    :param message: Description of the invalid literal error
+    :type message: str
+    """
+    pass
+
+
+class InvalidKey(Exception):
+    """
+    Raised when a JSON-incompatible key (str, int, etc.) is encountered
+
+    :param message: Description of the invalid key error
+    :type message: str
+    """
+    pass

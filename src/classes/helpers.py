@@ -44,6 +44,7 @@ def peek(s: bytes, n: int = 1) -> bytes:
     # print(f"peeked {s[:n]}")
     return s[:n]
 
+
 def find_expected_structural_after_ws(expected: bytes, token_stream: bytes) -> bool:
     """
     Tests if a specific structural character follows after leading whitespace

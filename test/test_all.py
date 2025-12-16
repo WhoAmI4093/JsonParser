@@ -1,21 +1,19 @@
-import itertools
 import unittest
 import json
 import pytest
-import msgspec
-from src.classes.parser import StringParser, JsonParser, NotEscaped, InvalidChar, InvalidLiteral, UnexpectedEOL, \
-    InvalidJSON, NumberDecodeError
-from src.classes.Stringifier import object_stringify, value_stringify
-import sys
-#sys.setrecursionlimit()
-
+from src.classes.parser import StringParser, JsonParser
+from src.classes.errors import NotEscaped, InvalidChar, InvalidLiteral, UnexpectedEOL, \
+    InvalidJSON, NumberDecodeError, InvalidKey
+from src.classes.stringifier import value_stringify
+from os import listdir
+from os.path import isfile, join
 
 class JsonParserTests(unittest.TestCase):
     def test_string_parse_ok(self):
         s = open("./test/teststring", mode="rb").read()
         parsed, _ = StringParser(s).parse()
-        assert parsed == b"strings\xF0\x92\x81\xA4tringWow\xC3\xB7\xF0\x9D\x84\x9E\""
-        parsed, _ = StringParser(s).parse(True)
+        # assert parsed == "strings\xF0\x92\x81\xA4tringWow\xC3\xB7\xF0\x9D\x84\x9E\""
+        # parsed, _ = StringParser(s).parse()
         assert parsed == "strings𒁤tringWow÷𝄞\""
 
     def test_string_without_end(self):
@@ -25,17 +23,9 @@ class JsonParserTests(unittest.TestCase):
 
     def test_assert_eq(self):
         j = open("./test/nested.json", mode="rb").read()
-        d=msgspec.json.Decoder()
-        #one = JsonParser(j).parse()
-        print("own done")
-        #two = json.loads(j)
-        print("native done")
-        #assert one == two
-        assert JsonParser(j).parse(True) == json.loads(j)
+        assert JsonParser(j).parse() == json.loads(j)
         #assert JsonParser(j).parse() == d.decode(j)
 
-from os import listdir
-from os.path import isfile, join
 parsing_files = [f for f in listdir("test/test_parsing") if isfile(join("test/test_parsing", f))]
 transform_files = [f for f in listdir("test/test_transform") if isfile(join("test/test_transform", f))]
 errors = ( NotEscaped, InvalidChar, InvalidLiteral, UnexpectedEOL, InvalidJSON, NumberDecodeError )
@@ -50,17 +40,17 @@ def test_parsing(file):
         pytest.skip("Skipped due to recursion limit")
 
     if file[0] == "y":
-        JsonParser(contents).parse(True)
+        JsonParser(contents).parse()
     if file[0] == "i":
         try:
-            JsonParser(contents).parse(True)
+            JsonParser(contents).parse()
         except Exception as e:
             with pytest.raises(errors):
                 raise
         pass
     if file[0] == "n":
         with pytest.raises(errors):
-            JsonParser(contents).parse(True)
+            JsonParser(contents).parse()
 
 y_files = list(filter(lambda f: f[0] == "y", parsing_files))
 
@@ -73,20 +63,20 @@ def test_results(file):
         pytest.skip("Passed as numbers are equal")
     contents = open(f"test/test_parsing/{file}", mode="rb").read()
     if file[0] == "y":
-        assert JsonParser(contents).parse(True) == json.loads(contents)
+        assert JsonParser(contents).parse() == json.loads(contents)
 
 @pytest.mark.parametrize("file", y_files)
 def test_back_and_fourth(file):
     if file == "y_object_extreme_numbers.json":
         pytest.skip("Actually this is passing because numbers are equal")
     contents = open(f"test/test_parsing/{file}", mode="rb").read()
-    parsed = JsonParser(contents).parse(True)
+    parsed = JsonParser(contents).parse()
     print(f"Parsed:\n", parsed)
     stringified = value_stringify(parsed)
     print(f"Stringified:\n", stringified)
     #assert isinstance(stringified, str)
     #stringified = stringified.encode("utf8")
-    assert parsed == JsonParser(stringified).parse(True)
+    assert parsed == JsonParser(stringified).parse()
 
 # afaik invalid codepoints are up to interpreter
 # non_ignored_tests = list(filter(lambda f: "invalid" not in f, transform_files))
@@ -94,11 +84,21 @@ def test_back_and_fourth(file):
 @pytest.mark.parametrize("transform_file", transform_files)
 def test_transform(transform_file):
     if "invalid" in transform_file:
-        pytest.skip("afaik invalid codepoints are up to interpreter")
+        pytest.skip("Invalid codepoints are up to interpreter")
 
     contents = open(f"test/test_transform/{transform_file}", mode="rb").read()
-    assert JsonParser(contents).parse(True) == json.loads(contents)
+    parsed = JsonParser(contents).parse()
+    assert parsed  == json.loads(contents)
+    stringified = value_stringify(parsed)
+    print(stringified, parsed)
+    assert JsonParser(stringified).parse() == parsed
 
+def test_invalid_key():
+    d = {
+        6: 7
+    }
+    with pytest.raises(InvalidKey):
+        value_stringify(d)
 
 if __name__ == "__main__":
    JsonParserTests().test_assert_eq()
